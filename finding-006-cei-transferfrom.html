@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finding #006 — CEI Violation in transferFrom | 247 Audit Doctor</title>
+  <style>
+    :root {
+      --bg:          #0d0f14;
+      --surface:     #13161e;
+      --border:      #1e2330;
+      --accent:      #4a90d9;          /* blue — Low / Informational, distinct from High/Critical */
+      --accent-dim:  rgba(74,144,217,.12);
+      --gold:        #c9993a;
+      --green:       #3aad7a;
+      --text:        #d4d8e2;
+      --muted:       #6b7385;
+      --code-bg:     #0a0c11;
+      --font-mono:   'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      --font-body:   'Inter', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    .page { max-width: 860px; margin: 0 auto; padding: 48px 32px 80px; }
+
+    .header { border-bottom: 1px solid var(--border); padding-bottom: 32px; margin-bottom: 40px; }
+
+    .brand-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 28px; flex-wrap: wrap; gap: 12px;
+    }
+
+    .brand {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .18em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .brand span { color: var(--accent); }
+
+    .report-meta {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+      text-transform: uppercase; color: var(--muted); text-align: right;
+    }
+
+    .finding-id {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .15em;
+      color: var(--muted); text-transform: uppercase; margin-bottom: 12px;
+    }
+
+    .finding-title {
+      font-size: 26px; font-weight: 700; line-height: 1.25; color: #eceef3;
+      margin-bottom: 20px; letter-spacing: -.01em;
+    }
+
+    .contract-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+
+    .tag {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em;
+      padding: 3px 10px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted);
+    }
+    .tag.contract { color: #8ab4f8; border-color: rgba(138,180,248,.25); }
+    .tag.source   { color: var(--muted); }
+
+    .severity-banner {
+      display: flex; align-items: flex-start; gap: 20px;
+      background: var(--accent-dim); border: 1px solid var(--accent);
+      border-radius: 6px; padding: 20px 24px;
+    }
+
+    .severity-pill {
+      flex-shrink: 0; background: var(--accent); color: #04121f;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      letter-spacing: .15em; text-transform: uppercase; padding: 5px 14px;
+      border-radius: 3px; margin-top: 2px;
+    }
+
+    .severity-text { font-size: 14px; color: #c8ccd8; line-height: 1.6; }
+
+    .section { margin-bottom: 44px; }
+
+    .section-label {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .section-label::after { content: ''; display: block; flex: 1; height: 1px; background: var(--border); }
+
+    .prose p { color: #b8bcc8; margin-bottom: 14px; }
+    .prose p:last-child { margin-bottom: 0; }
+
+    .code-wrap {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: 6px; overflow: hidden; margin-top: 4px;
+    }
+
+    .code-label {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+      text-transform: uppercase; padding: 8px 16px; background: #111318;
+      border-bottom: 1px solid var(--border); color: var(--muted);
+    }
+    .code-label.vuln  { color: var(--accent); }
+    .code-label.fixed { color: var(--green); }
+
+    pre {
+      font-family: var(--font-mono); font-size: 13px; line-height: 1.65;
+      padding: 20px 24px; overflow-x: auto; color: #c9d1e0; tab-size: 4;
+    }
+
+    .cm { color: var(--muted); font-style: italic; }
+    .kw { color: #bb88f5; }
+    .fn { color: #7cb9f5; }
+    .ty { color: #5fc8a8; }
+    .st { color: #e5a96a; }
+    .hl { background: rgba(74,144,217,.14); display: inline-block; width: 100%; }
+
+    .impact-list { list-style: none; margin-top: 14px; }
+    .impact-list li {
+      display: flex; align-items: flex-start; gap: 10px; padding: 8px 0;
+      border-bottom: 1px solid var(--border); color: #b8bcc8; font-size: 14px;
+    }
+    .impact-list li:last-child { border-bottom: none; }
+    .impact-list li::before { content: '▸'; color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+
+    .poc-steps { counter-reset: poc; list-style: none; margin-top: 4px; }
+    .poc-steps li {
+      counter-increment: poc; display: flex; align-items: flex-start; gap: 16px;
+      padding: 12px 0; border-bottom: 1px solid var(--border); color: #b8bcc8; font-size: 14px;
+    }
+    .poc-steps li:last-child { border-bottom: none; }
+    .poc-steps li::before {
+      content: counter(poc); flex-shrink: 0; font-family: var(--font-mono); font-size: 11px;
+      font-weight: 700; color: var(--accent); background: var(--accent-dim);
+      border: 1px solid var(--accent); border-radius: 3px; width: 26px; height: 26px;
+      display: flex; align-items: center; justify-content: center; margin-top: 1px;
+    }
+
+    .rec-note {
+      background: rgba(58,173,122,.07); border-left: 3px solid var(--green);
+      border-radius: 0 4px 4px 0; padding: 14px 18px; font-size: 13.5px; color: #a8c8b8; margin-top: 24px;
+    }
+    .rec-note strong {
+      color: var(--green); display: block; font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px;
+    }
+
+    .sev-note {
+      background: rgba(107,115,133,.08); border-left: 3px solid var(--muted);
+      border-radius: 0 4px 4px 0; padding: 14px 18px; font-size: 13.5px; color: #a8adba; margin-top: 20px;
+    }
+    .sev-note strong {
+      color: #c8ccd8; display: block; font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px;
+    }
+
+    .footer {
+      margin-top: 60px; padding-top: 28px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px;
+    }
+    .footer-brand {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .15em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .footer-brand span { color: var(--accent); }
+    .footer-meta {
+      font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+      text-align: right; line-height: 1.8;
+    }
+
+    @media (max-width: 600px) {
+      .page { padding: 28px 18px 60px; }
+      .finding-title { font-size: 20px; }
+      .severity-banner { flex-direction: column; gap: 12px; }
+      .brand-row { flex-direction: column; align-items: flex-start; }
+      .report-meta { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <header class="header">
+    <div class="brand-row">
+      <div class="brand"><span>247</span> Audit Doctor</div>
+      <div class="report-meta">
+        Independent Review<br>
+        26 July 2026
+      </div>
+    </div>
+
+    <div class="finding-id">Security Audit Finding #006</div>
+
+    <h1 class="finding-title">
+      Checks-Effects-Interactions Violation<br>in <code style="font-size:22px;">transferFrom</code> Allowance Handling
+    </h1>
+
+    <div class="contract-row">
+      <span class="tag contract">FishingToken.sol (BEP-20)</span>
+      <span class="tag source">Live template — BNB Smart Chain</span>
+      <span class="tag source">Independent Review</span>
+    </div>
+
+    <div class="severity-banner">
+      <div class="severity-pill">Low</div>
+      <div class="severity-text">
+        <code style="font-family:var(--font-mono);font-size:12.5px;">transferFrom</code> performs the
+        token movement <em>before</em> checking the caller's allowance, violating the
+        Checks-Effects-Interactions ordering. No theft is possible today — transaction atomicity
+        reverts the premature transfer when the allowance check fails — but the pattern is fragile,
+        non-standard, and becomes exploitable under plausible future modifications. Reported as a
+        code-quality / latent-risk finding, not an active exploit.
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Description ── -->
+  <section class="section">
+    <div class="section-label">Description</div>
+    <div class="prose">
+      <p>
+        A correct ERC-20 / BEP-20
+        <code style="font-family:var(--font-mono);font-size:12.5px;color:#e0a05c;">transferFrom</code>
+        must verify that the caller holds sufficient allowance <strong>before</strong> moving any
+        tokens. This contract does the reverse: it calls
+        <code style="font-family:var(--font-mono);font-size:12.5px;">_transfer(...)</code> first, and
+        only afterwards reads and checks the allowance.
+      </p>
+      <p>
+        Because the internal
+        <code style="font-family:var(--font-mono);font-size:12.5px;">_transfer</code> function checks
+        only the sender's <em>balance</em> — never the allowance — the ordering means the token
+        movement is fully executed before any allowance validation occurs. The
+        <code style="font-family:var(--font-mono);font-size:12.5px;">require</code> that would catch
+        an over-spend runs one line too late.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── Vulnerable Code ── -->
+  <section class="section">
+    <div class="section-label">Vulnerable Code</div>
+    <div class="code-wrap">
+      <div class="code-label vuln">FishingToken.sol — transferFrom (incorrect ordering)</div>
+      <pre><span class="kw">function</span> <span class="fn">transferFrom</span>(<span class="ty">address</span> sender, <span class="ty">address</span> recipient, <span class="ty">uint256</span> amount) <span class="kw">external</span> <span class="kw">returns</span> (<span class="ty">bool</span>) {
+<span class="hl">    _transfer(sender, recipient, amount);                    <span class="cm">// ❌ EFFECT runs first — tokens already moved</span></span>
+    <span class="ty">uint256</span> currentAllowance = _allowances[sender][msg.sender];
+    <span class="kw">require</span>(currentAllowance >= amount, <span class="st">"BEP20: transfer amount exceeds allowance"</span>); <span class="cm">// ❌ CHECK runs after</span>
+    _approve(sender, msg.sender, currentAllowance - amount);
+    <span class="kw">return</span> <span class="kw">true</span>;
+}
+
+<span class="cm">// _transfer only validates BALANCE — never allowance:</span>
+<span class="kw">function</span> <span class="fn">_transfer</span>(<span class="ty">address</span> sender, <span class="ty">address</span> recipient, <span class="ty">uint256</span> amount) <span class="kw">internal</span> {
+    <span class="kw">require</span>(sender != <span class="ty">address</span>(0), <span class="st">"..."</span>);
+    <span class="kw">require</span>(recipient != <span class="ty">address</span>(0), <span class="st">"..."</span>);
+    <span class="kw">require</span>(_balances[sender] >= amount, <span class="st">"..."</span>); <span class="cm">// balance only</span>
+    <span class="cm">// ... moves tokens ...</span>
+}</pre>
+    </div>
+  </section>
+
+  <!-- ── Why Not Currently Exploitable ── -->
+  <section class="section">
+    <div class="section-label">Why It Is Not Currently Exploitable</div>
+    <div class="prose">
+      <p>
+        A natural first reaction is that a zero-allowance caller could steal tokens by moving them
+        before the check. Tracing it precisely shows transaction atomicity prevents this:
+      </p>
+    </div>
+    <ol class="poc-steps">
+      <li>Attacker calls <code style="font-family:var(--font-mono);font-size:12px;">transferFrom(victim, attacker, 100)</code> with zero allowance.</li>
+      <li><code style="font-family:var(--font-mono);font-size:12px;">_transfer</code> executes — 100 tokens move from victim to attacker (balance check passes; allowance never consulted here).</li>
+      <li>The allowance is read as <code style="font-family:var(--font-mono);font-size:12px;">0</code>.</li>
+      <li><code style="font-family:var(--font-mono);font-size:12px;">require(0 >= 100)</code> fails and reverts.</li>
+      <li>The revert unwinds the <strong>entire</strong> transaction, including step 2. The tokens return to the victim; the call fails. The attacker gains nothing.</li>
+    </ol>
+    <div class="sev-note">
+      <strong>Severity Rationale — Why Low, Not High</strong>
+      Under the current code, atomicity fully protects the victim: any allowance shortfall reverts
+      the whole call, so no unauthorised transfer can settle. That is why this is <em>not</em> a
+      theft finding. It is rated Low rather than Informational because the safety depends entirely
+      on an implicit guarantee (revert-on-failure) rather than on correct control flow — a latent
+      risk, not a stylistic nitpick (see below).
+    </div>
+  </section>
+
+  <!-- ── Why It Still Matters ── -->
+  <section class="section">
+    <div class="section-label">Why It Still Matters</div>
+    <ul class="impact-list">
+      <li><strong>Fragility under change:</strong> if <code style="font-family:var(--font-mono);font-size:12px;">_transfer</code> is ever modified to include an external call or hook (e.g. adding fee-on-transfer logic, a callback, or an ERC-777-style receiver notification), the premature transfer could hand control to an attacker <em>before</em> the allowance check — turning a currently-safe ordering into a genuine reentrancy or over-spend vector.</li>
+      <li><strong>Deviation from the audited standard:</strong> OpenZeppelin and every reference BEP-20 check allowance first. Deviating from the canonical pattern removes the safety margin that reviewers, integrators, and future maintainers reasonably assume is present.</li>
+      <li><strong>Gas waste on the failure path:</strong> the doomed transfer performs storage writes that are then reverted, so failed calls cost more gas than necessary.</li>
+      <li><strong>Template propagation:</strong> this contract appears to be a reusable deployment template redeployed under multiple token names. The flaw therefore propagates into every token minted from it.</li>
+    </ul>
+  </section>
+
+  <!-- ── Recommendation ── -->
+  <section class="section">
+    <div class="section-label">Recommendation</div>
+    <div class="prose">
+      <p>
+        Reorder to Checks-Effects-Interactions: validate and decrement the allowance
+        <strong>before</strong> moving any tokens.
+      </p>
+    </div>
+
+    <div class="code-wrap" style="margin-top:12px;">
+      <div class="code-label fixed">Fixed — check and update allowance first</div>
+      <pre><span class="kw">function</span> <span class="fn">transferFrom</span>(<span class="ty">address</span> sender, <span class="ty">address</span> recipient, <span class="ty">uint256</span> amount) <span class="kw">external</span> <span class="kw">returns</span> (<span class="ty">bool</span>) {
+    <span class="ty">uint256</span> currentAllowance = _allowances[sender][msg.sender];
+    <span class="kw">require</span>(currentAllowance >= amount, <span class="st">"BEP20: transfer amount exceeds allowance"</span>); <span class="cm">// ✅ CHECK</span>
+    _approve(sender, msg.sender, currentAllowance - amount);  <span class="cm">// ✅ EFFECT</span>
+    _transfer(sender, recipient, amount);                     <span class="cm">// ✅ INTERACTION last</span>
+    <span class="kw">return</span> <span class="kw">true</span>;
+}</pre>
+    </div>
+
+    <div class="rec-note">
+      <strong>General Principle</strong>
+      Checks-Effects-Interactions is not only a reentrancy defence — it is the default discipline
+      for all state-changing functions. Validate preconditions and update internal state before any
+      value movement or external interaction. Relying on a later <code style="font-family:var(--font-mono);font-size:12px;">require</code>
+      to revert an already-applied effect works only for as long as nothing between the effect and
+      the check can hand away control or settle irreversibly — an assumption that should never be
+      load-bearing.
+    </div>
+  </section>
+
+  <!-- ── Footer ── -->
+  <footer class="footer">
+    <div class="footer-brand"><span>247</span> Audit Doctor</div>
+    <div class="footer-meta">
+      Finding #006 of ongoing portfolio series<br>
+      Auditor: Edwyn — 247 Audit Doctor (UK)<br>
+      Format: Secureum Audit Findings 101
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>
