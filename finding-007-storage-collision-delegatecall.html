@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finding #007 — Storage Collision via Delegatecall Proxy | 247 Audit Doctor</title>
+  <style>
+    :root {
+      --bg:          #0d0f14;
+      --surface:     #13161e;
+      --border:      #1e2330;
+      --accent:      #d94a4a;          /* red — Critical */
+      --accent-dim:  rgba(217,74,74,.12);
+      --gold:        #c9993a;
+      --green:       #3aad7a;
+      --text:        #d4d8e2;
+      --muted:       #6b7385;
+      --code-bg:     #0a0c11;
+      --font-mono:   'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      --font-body:   'Inter', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    .page { max-width: 860px; margin: 0 auto; padding: 48px 32px 80px; }
+
+    .header { border-bottom: 1px solid var(--border); padding-bottom: 32px; margin-bottom: 40px; }
+
+    .brand-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 28px; flex-wrap: wrap; gap: 12px;
+    }
+
+    .brand {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .18em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .brand span { color: var(--accent); }
+
+    .report-meta {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+      text-transform: uppercase; color: var(--muted); text-align: right;
+    }
+
+    .finding-id {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .15em;
+      color: var(--muted); text-transform: uppercase; margin-bottom: 12px;
+    }
+
+    .finding-title {
+      font-size: 26px; font-weight: 700; line-height: 1.25; color: #eceef3;
+      margin-bottom: 20px; letter-spacing: -.01em;
+    }
+
+    .contract-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+
+    .tag {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em;
+      padding: 3px 10px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted);
+    }
+    .tag.contract { color: #8ab4f8; border-color: rgba(138,180,248,.25); }
+    .tag.source   { color: var(--muted); }
+
+    .severity-banner {
+      display: flex; align-items: flex-start; gap: 20px;
+      background: var(--accent-dim); border: 1px solid var(--accent);
+      border-radius: 6px; padding: 20px 24px;
+    }
+
+    .severity-pill {
+      flex-shrink: 0; background: var(--accent); color: #1a0404;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      letter-spacing: .15em; text-transform: uppercase; padding: 5px 14px;
+      border-radius: 3px; margin-top: 2px;
+    }
+
+    .severity-text { font-size: 14px; color: #c8ccd8; line-height: 1.6; }
+
+    .section { margin-bottom: 44px; }
+
+    .section-label {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .section-label::after { content: ''; display: block; flex: 1; height: 1px; background: var(--border); }
+
+    .prose p { color: #b8bcc8; margin-bottom: 14px; }
+    .prose p:last-child { margin-bottom: 0; }
+
+    .code-wrap {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: 6px; overflow: hidden; margin-top: 4px;
+    }
+
+    .code-label {
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+      text-transform: uppercase; padding: 8px 16px; background: #111318;
+      border-bottom: 1px solid var(--border); color: var(--muted);
+    }
+    .code-label.vuln  { color: var(--accent); }
+    .code-label.fixed { color: var(--green); }
+
+    pre {
+      font-family: var(--font-mono); font-size: 13px; line-height: 1.65;
+      padding: 20px 24px; overflow-x: auto; color: #c9d1e0; tab-size: 4;
+    }
+
+    .cm { color: var(--muted); font-style: italic; }
+    .kw { color: #bb88f5; }
+    .fn { color: #7cb9f5; }
+    .ty { color: #5fc8a8; }
+    .st { color: #e5a96a; }
+    .sl { color: #d94a4a; font-weight: 600; }
+
+    .slot-table {
+      width: 100%; border-collapse: collapse; margin-top: 6px;
+      font-family: var(--font-mono); font-size: 12.5px;
+    }
+    .slot-table th, .slot-table td {
+      border: 1px solid var(--border); padding: 10px 14px; text-align: left;
+    }
+    .slot-table th {
+      background: #111318; color: var(--muted); text-transform: uppercase;
+      font-size: 10px; letter-spacing: .1em;
+    }
+    .slot-table td { color: #c9d1e0; }
+    .slot-table .slotnum { color: var(--accent); font-weight: 600; }
+    .slot-table .collide { color: #e89090; }
+
+    .impact-list { list-style: none; margin-top: 14px; }
+    .impact-list li {
+      display: flex; align-items: flex-start; gap: 10px; padding: 8px 0;
+      border-bottom: 1px solid var(--border); color: #b8bcc8; font-size: 14px;
+    }
+    .impact-list li:last-child { border-bottom: none; }
+    .impact-list li::before { content: '▸'; color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+
+    .real-world-ref {
+      margin-top: 20px; background: rgba(201,153,58,.08); border-left: 3px solid var(--gold);
+      border-radius: 0 4px 4px 0; padding: 14px 18px; font-size: 13.5px; color: #c8c0a8;
+    }
+    .real-world-ref strong {
+      color: var(--gold); display: block; font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px;
+    }
+
+    .poc-steps { counter-reset: poc; list-style: none; margin-top: 4px; }
+    .poc-steps li {
+      counter-increment: poc; display: flex; align-items: flex-start; gap: 16px;
+      padding: 12px 0; border-bottom: 1px solid var(--border); color: #b8bcc8; font-size: 14px;
+    }
+    .poc-steps li:last-child { border-bottom: none; }
+    .poc-steps li::before {
+      content: counter(poc); flex-shrink: 0; font-family: var(--font-mono); font-size: 11px;
+      font-weight: 700; color: var(--accent); background: var(--accent-dim);
+      border: 1px solid var(--accent); border-radius: 3px; width: 26px; height: 26px;
+      display: flex; align-items: center; justify-content: center; margin-top: 1px;
+    }
+
+    .rec-note {
+      background: rgba(58,173,122,.07); border-left: 3px solid var(--green);
+      border-radius: 0 4px 4px 0; padding: 14px 18px; font-size: 13.5px; color: #a8c8b8; margin-top: 24px;
+    }
+    .rec-note strong {
+      color: var(--green); display: block; font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px;
+    }
+
+    .footer {
+      margin-top: 60px; padding-top: 28px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px;
+    }
+    .footer-brand {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: .15em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .footer-brand span { color: var(--accent); }
+    .footer-meta {
+      font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+      text-align: right; line-height: 1.8;
+    }
+
+    @media (max-width: 600px) {
+      .page { padding: 28px 18px 60px; }
+      .finding-title { font-size: 20px; }
+      .severity-banner { flex-direction: column; gap: 12px; }
+      .brand-row { flex-direction: column; align-items: flex-start; }
+      .report-meta { text-align: left; }
+      .slot-table { font-size: 11px; }
+      .slot-table th, .slot-table td { padding: 7px 8px; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <header class="header">
+    <div class="brand-row">
+      <div class="brand"><span>247</span> Audit Doctor</div>
+      <div class="report-meta">
+        Educational Audit Report<br>
+        28 July 2026
+      </div>
+    </div>
+
+    <div class="finding-id">Security Audit Finding #007</div>
+
+    <h1 class="finding-title">
+      Storage Collision via Delegatecall<br>in Upgradeable Proxy
+    </h1>
+
+    <div class="contract-row">
+      <span class="tag contract">Vault.sol / VaultLogic.sol</span>
+      <span class="tag source">Custom training example</span>
+      <span class="tag source">Educational Audit Exercise</span>
+    </div>
+
+    <div class="severity-banner">
+      <div class="severity-pill">Critical</div>
+      <div class="severity-text">
+        The proxy (<code style="font-family:var(--font-mono);font-size:12.5px;">Vault</code>) and its
+        logic contract (<code style="font-family:var(--font-mono);font-size:12.5px;">VaultLogic</code>)
+        declare their state variables in incompatible storage layouts. Because
+        <code style="font-family:var(--font-mono);font-size:12.5px;">delegatecall</code> executes the
+        logic contract's code against the proxy's storage, ordinary logic functions silently overwrite
+        the proxy's critical slots — allowing either a full takeover of the proxy or its permanent
+        bricking, both leading to total loss of funds.
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Background ── -->
+  <section class="section">
+    <div class="section-label">Background — How Delegatecall Shares Storage</div>
+    <div class="prose">
+      <p>
+        A <code style="font-family:var(--font-mono);font-size:12.5px;">delegatecall</code> runs
+        another contract's <em>code</em> inside the caller's <em>own storage context</em>. In an
+        upgradeable proxy, the proxy holds all funds and state and
+        <code style="font-family:var(--font-mono);font-size:12.5px;">delegatecall</code>s into a
+        separate logic contract for behaviour.
+      </p>
+      <p>
+        Solidity assigns storage variables to numbered slots in <strong>declaration order</strong>
+        — slot 0, slot 1, slot 2, and so on. The EVM matches storage by <strong>slot number
+        only</strong>; variable names are irrelevant at the bytecode level. When the logic contract
+        writes to "its" slot 1, that write lands in the <em>proxy's</em> slot 1 — whatever the proxy
+        happens to store there. If the two contracts number their variables independently, their
+        slots overlap silently.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── Vulnerable Code ── -->
+  <section class="section">
+    <div class="section-label">Vulnerable Code</div>
+    <div class="code-wrap">
+      <div class="code-label vuln">Vault.sol (proxy) &amp; VaultLogic.sol (logic) — colliding layouts</div>
+      <pre><span class="cm">// PROXY — holds funds and state, delegatecalls to logic</span>
+<span class="kw">contract</span> <span class="fn">Vault</span> {
+    <span class="ty">address</span> <span class="kw">public</span> logic;      <span class="sl">// slot 0</span>  <span class="cm">← implementation address (the "brain")</span>
+    <span class="ty">address</span> <span class="kw">public</span> owner;      <span class="sl">// slot 1</span>
+    <span class="ty">uint256</span> <span class="kw">public</span> totalFunds; <span class="sl">// slot 2</span>
+
+    <span class="kw">fallback</span>() <span class="kw">external</span> <span class="kw">payable</span> {
+        (<span class="ty">bool</span> ok, ) = logic.delegatecall(msg.data); <span class="cm">// runs logic code on THIS storage</span>
+        <span class="kw">require</span>(ok, <span class="st">"delegatecall failed"</span>);
+    }
+}
+
+<span class="cm">// LOGIC — supplies behaviour, runs in Vault's storage</span>
+<span class="kw">contract</span> <span class="fn">VaultLogic</span> {
+    <span class="ty">address</span> <span class="kw">public</span> admin;       <span class="sl">// slot 0</span>  <span class="cm">← collides with Vault.logic</span>
+    <span class="ty">uint256</span> <span class="kw">public</span> rewardRate;  <span class="sl">// slot 1</span>  <span class="cm">← collides with Vault.owner</span>
+
+    <span class="kw">function</span> <span class="fn">setAdmin</span>(<span class="ty">address</span> _admin) <span class="kw">external</span> {
+        admin = _admin;      <span class="cm">// writes slot 0 → overwrites Vault.logic</span>
+    }
+    <span class="kw">function</span> <span class="fn">setRewardRate</span>(<span class="ty">uint256</span> _rate) <span class="kw">external</span> {
+        rewardRate = _rate;  <span class="cm">// writes slot 1 → overwrites Vault.owner</span>
+    }
+}</pre>
+    </div>
+  </section>
+
+  <!-- ── The Collision Map ── -->
+  <section class="section">
+    <div class="section-label">The Collision Map</div>
+    <div class="prose">
+      <p>Because both contracts number their variables from slot 0, their layouts overlap exactly:</p>
+    </div>
+    <table class="slot-table">
+      <thead>
+        <tr><th>Slot</th><th>Proxy (Vault) stores</th><th>Logic (VaultLogic) writes</th><th>Result of collision</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="slotnum">0</td>
+          <td><code>logic</code> (implementation address)</td>
+          <td><code>admin</code></td>
+          <td class="collide">Proxy's brain overwritten → takeover</td>
+        </tr>
+        <tr>
+          <td class="slotnum">1</td>
+          <td><code>owner</code> (vault controller)</td>
+          <td><code>rewardRate</code></td>
+          <td class="collide">Ownership destroyed → permanent brick</td>
+        </tr>
+        <tr>
+          <td class="slotnum">2</td>
+          <td><code>totalFunds</code></td>
+          <td>—</td>
+          <td>(unused by logic here)</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ── Exploitation ── -->
+  <section class="section">
+    <div class="section-label">Exploitation — Two Catastrophic Paths</div>
+    <div class="prose">
+      <p><strong>Path A — Full proxy takeover</strong> (via <code style="font-family:var(--font-mono);font-size:12px;">setAdmin</code>):</p>
+    </div>
+    <ol class="poc-steps">
+      <li>Attacker calls <code style="font-family:var(--font-mono);font-size:12px;">setAdmin(attackerContract)</code> on the Vault. The delegatecall runs <code style="font-family:var(--font-mono);font-size:12px;">admin = attackerContract</code>, writing to slot 0.</li>
+      <li>Slot 0 in the Vault is <code style="font-family:var(--font-mono);font-size:12px;">logic</code>. The Vault's implementation pointer is now the attacker's contract.</li>
+      <li>Every subsequent call to the Vault delegatecalls into <strong>attacker-controlled code</strong>, executed against the Vault's storage. The attacker can now rewrite any slot — reassign <code style="font-family:var(--font-mono);font-size:12px;">owner</code>, zero out balances, and drain <code style="font-family:var(--font-mono);font-size:12px;">totalFunds</code> entirely.</li>
+    </ol>
+    <div class="prose" style="margin-top:20px;">
+      <p><strong>Path B — Permanent brick</strong> (via <code style="font-family:var(--font-mono);font-size:12px;">setRewardRate</code>):</p>
+    </div>
+    <ol class="poc-steps">
+      <li>Anyone calls <code style="font-family:var(--font-mono);font-size:12px;">setRewardRate(500)</code>. The delegatecall runs <code style="font-family:var(--font-mono);font-size:12px;">rewardRate = 500</code>, writing to slot 1.</li>
+      <li>Slot 1 in the Vault is <code style="font-family:var(--font-mono);font-size:12px;">owner</code>. Ownership is overwritten with the number <code style="font-family:var(--font-mono);font-size:12px;">500</code> — an address nobody controls.</li>
+      <li>Every <code style="font-family:var(--font-mono);font-size:12px;">onlyOwner</code> function is now permanently unreachable. If withdrawals or upgrades are owner-gated, all funds are frozen forever.</li>
+    </ol>
+  </section>
+
+  <!-- ── Impact ── -->
+  <section class="section">
+    <div class="section-label">Impact</div>
+    <ul class="impact-list">
+      <li>Complete takeover of the proxy and theft of all held funds (Path A)</li>
+      <li>Permanent, unrecoverable freezing of all funds (Path B)</li>
+      <li>Neither path requires special privileges — the vulnerable functions are ordinary externally-callable logic</li>
+      <li>The collision is silent: nothing reverts, no warning is emitted; the wrong storage is simply overwritten</li>
+    </ul>
+
+    <div class="real-world-ref">
+      <strong>Real-World Precedent — Parity Multisig Freeze (2017)</strong>
+      A delegatecall/storage flaw in the shared Parity multisig library let a user take ownership of
+      the library contract and then <code style="font-family:var(--font-mono);font-size:12px;">selfdestruct</code>
+      it — bricking every wallet that delegatecalled into it. Roughly
+      <strong style="color:#c9993a;">$280M</strong> in ETH remains permanently frozen to this day.
+      The same root cause is at work here: delegatecall executing against storage whose layout the
+      caller did not safely control.
+    </div>
+  </section>
+
+  <!-- ── Recommendation ── -->
+  <section class="section">
+    <div class="section-label">Recommendation</div>
+    <div class="prose">
+      <p>
+        Store the proxy's critical variables at <strong>hashed, namespaced storage slots</strong>
+        per the <strong>EIP-1967</strong> standard, rather than at sequential slots 0, 1, 2. These
+        slots are derived from a keccak256 hash (e.g.
+        <code style="font-family:var(--font-mono);font-size:12px;">keccak256("eip1967.proxy.implementation") - 1</code>),
+        producing an astronomically large slot number far outside the low sequential range that a
+        logic contract's variables occupy. Since logic variables fill slots from 0 upward, they can
+        never reach a hash-derived slot — the collision becomes impossible.
+      </p>
+    </div>
+
+    <div class="code-wrap" style="margin-top:12px;">
+      <div class="code-label fixed">Fixed — EIP-1967 namespaced implementation slot</div>
+      <pre><span class="kw">contract</span> <span class="fn">Vault</span> {
+    <span class="cm">// implementation address lives at a hashed slot, not slot 0</span>
+    <span class="ty">bytes32</span> <span class="kw">private</span> <span class="kw">constant</span> _IMPL_SLOT =
+        <span class="ty">bytes32</span>(<span class="ty">uint256</span>(<span class="fn">keccak256</span>(<span class="st">"eip1967.proxy.implementation"</span>)) - 1);
+
+    <span class="kw">function</span> <span class="fn">_implementation</span>() <span class="kw">internal</span> <span class="kw">view</span> <span class="kw">returns</span> (<span class="ty">address</span> impl) {
+        <span class="ty">bytes32</span> slot = _IMPL_SLOT;
+        <span class="kw">assembly</span> { impl := sload(slot) }
+    }
+    <span class="cm">// ... logic contract variables can now never collide with it ...</span>
+}</pre>
+    </div>
+
+    <div class="rec-note">
+      <strong>General Principle</strong>
+      Whenever <code style="font-family:var(--font-mono);font-size:12px;">delegatecall</code> is used
+      for upgradeability, the proxy and every logic version share one storage layout. Never place
+      proxy-critical state (implementation pointer, owner/admin) in low sequential slots where logic
+      variables live. Use the EIP-1967 hashed-slot convention — or, in practice, inherit from a
+      battle-tested library such as OpenZeppelin's upgradeable proxies, which apply it by default.
+      Additionally, keep an explicit, version-controlled storage-layout record and never reorder,
+      resize, or insert variables in an existing logic contract during an upgrade.
+    </div>
+  </section>
+
+  <!-- ── Footer ── -->
+  <footer class="footer">
+    <div class="footer-brand"><span>247</span> Audit Doctor</div>
+    <div class="footer-meta">
+      Finding #007 of ongoing portfolio series<br>
+      Auditor: Edwyn — 247 Audit Doctor (UK)<br>
+      Format: Secureum Audit Findings 101
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>
