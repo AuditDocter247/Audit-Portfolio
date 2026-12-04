@@ -44,6 +44,13 @@ Classic reentrancy via state updated after an external call (CEI violation).
 A review that surfaced no exploitable issues — documenting a contract that held up.
 → [View report](review-anisian-clean-report.html)
 
+
+## Client Reviews
+
+**SourceFi Escrow — Real-World Review (ETHOnline 2026)** · `SourceFiEscrow.sol` · **1 Medium, 2 Low, 2 Informational**
+Free manual review of a hackathon USDC escrow. Key finding: single-step `setPlatform` handover can permanently lock disputed funds. → [View report](https://github.com/AuditDocter247/Audit-Portfolio/blob/main/sourcefi.md)
+
+
 ---
 
 *Independent Solidity auditor · UK · Building in public · Contact via [github.com/AuditDocter247](https://github.com/AuditDocter247)*
